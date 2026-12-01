@@ -2,14 +2,14 @@
 
 [![PyPI Version][pypi-image]][pypi-url]
 
-![anim](anim.gif)
-
 > A rapid, highly-realistic, scanner specific CBCT simulator.
 
 **[Documentation](https://jerichooconnell.github.io/fastcat/)** · **[Try it in your browser](https://jerichooconnell.github.io/fastcat/app/)** · [Examples](https://jerichooconnell.github.io/fastcat/examples/index.html)
 
 * [Features](#features)
 * [Installation](#installation)
+
+![anim](anim.gif)
 
 ## Features
 * X-ray spectra calculation using the models from xpecgen
