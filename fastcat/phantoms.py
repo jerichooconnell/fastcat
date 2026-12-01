@@ -8,25 +8,28 @@ PHANTOMS: CODE CONTAINING PHANTOM PARAMETERS AND ANALYSIS
 
 """
 
-from __future__ import print_function
-
 import logging
 import os
 
-import astropy.stats as stats
 import numpy as np
-import tigre
 from numpy import cos, sin
 
 from scipy.signal import filtfilt, butter, find_peaks
+from fastcat.projectors import geometry_default
 from fastcat.simulate import Phantom
+
+logger = logging.getLogger(__name__)
 
 data_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 
 class Catphan_515(Phantom):
     """
-    The subslice contrast module from a Catphan
+    Catphan CTP515 low-contrast (subslice) module, 10 x 512 x 512 voxels
+    over a 160 mm field of view.
+
+    ``analyse_515(recon_slice, place)`` measures the contrast and CNR of the
+    inserts in a reconstructed slice and plots them on two axes.
     """
 
     def __init__(self):  # ,det):
@@ -35,7 +38,7 @@ class Catphan_515(Phantom):
                 data_path, "phantoms", "catphan_low_contrast_512_8cm.npy"
             )
         )  # 'catphan_low_contrast_512_8cm.npy')) # Paper 2 uses the 8cm btw
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.DSD = 1520  # 1500 + 20 for det casing
         self.geomet.nDetector = np.array([64, 512])
         self.geomet.dDetector = np.array(
@@ -58,6 +61,9 @@ class Catphan_515(Phantom):
         ]
 
     def analyse_515(self, recon_slice, place=None, run_name=""):
+        # Imported here so that astropy is only needed for this analysis
+        import astropy.stats as stats
+
         def create_mask(shape):
 
             im = np.zeros(shape)
@@ -621,6 +627,18 @@ class Catphan_515(Phantom):
 
 
 class Catphan_404(Phantom):
+    """
+    Catphan CTP404 sensitometry module.
+
+    Parameters
+    ----------
+    pitch : float, optional
+        Detector pixel size in mm (default 0.784).
+    hi_res : bool, optional
+        True (default) loads a 10 x 1024 x 1024 phantom over a 200 mm field
+        of view; False loads a 10 x 512 x 512 version over 160 mm.
+    """
+
     def __init__(self, pitch=0.784, hi_res=True):  # ,det):
         # Two options for phantoms here
         
@@ -633,7 +651,7 @@ class Catphan_404(Phantom):
                     "catphan_sensiometry_512_10cm_mod.npy",
                 )
             )  # 10cm.npy'))
-            self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+            self.geomet = geometry_default(nVoxel=self.phantom.shape)
             self.geomet.sVoxel = np.array((160, 200, 200)) #160 ????
 #             self.scatter = 'scatter_updated.npy'
             self.geomet.DSD = 1500  # 1520 JO dec 2020 1500 + 20 for det casing
@@ -643,12 +661,12 @@ class Catphan_404(Phantom):
                     data_path, "phantoms", "catphan_sensiometry_512_8cm.npy"
                 )
             )  # 10cm.npy'))
-            self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+            self.geomet = geometry_default(nVoxel=self.phantom.shape)
             self.geomet.sVoxel = np.array((160, 160, 160)) #160 ????
             self.geomet.dVoxel = self.geomet.sVoxel/self.geomet.nVoxel
             self.scatter = 'scatter_updated.npy'
             self.geomet.DSD = 1520  # 1520 JO dec 2020 1500 + 20 for det casing
-            logging.info("Phantom is low resolution")
+            logger.info("Phantom is low resolution")
             
         self.scatter_coords = np.linspace(
             -256 * 0.0784 - 0.0392, 256 * 0.0784 - 0.0392, 512
@@ -689,6 +707,9 @@ class Catphan_404(Phantom):
         ]
 
     def analyse_515(self, recon_slice, place=None, run_name=""):
+        # Imported here so that astropy is only needed for this analysis
+        import astropy.stats as stats
+
         def create_mask(shape):
 
             im = np.zeros(shape)
@@ -872,7 +893,19 @@ class Catphan_404(Phantom):
             )
 
 class Catphan_404_Devon(Phantom):
+    """
+    Catphan CTP404 in a tabletop CZT geometry (322 mm source to axis, 578 mm
+    source to detector, 0.381 mm pixels) with metal inserts.
 
+    Parameters
+    ----------
+    pitch : float, optional
+        Not used; the pixel size is fixed at 0.381 mm.
+    hi_res : bool, optional
+        True (default) loads the 512 x 512 phantom with metal inserts.
+    atomic_number : int, optional
+        Element of the metal inserts (default 26, iron).
+    """
 
     def __init__(self, pitch=0.33, hi_res=True,atomic_number=26):
         self.is_non_integer = False
@@ -890,7 +923,7 @@ class Catphan_404_Devon(Phantom):
                     data_path, "phantoms", "catphan_sensiometry_512_10cm_mod.npy"
                 )
             )
-            logging.info("Phantom is low resolution")
+            logger.info("Phantom is low resolution")
         
         self.scatter = 'CZT_tabletop_scatter.npy'
         # self.scatter_coords = np.linspace(-288* 0.033 - 0.0165, 288 * 0.033 -0.165, 576)
@@ -898,7 +931,7 @@ class Catphan_404_Devon(Phantom):
                     -256 * 0.0784 - 0.0392, 256 * 0.0784 - 0.0392, 512
                 )
         # The 10cm is really the 8cm equivalent
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.DSO = 322
         self.geomet.DSD = 578 # 1520 JO dec 2020 1500 + 20 for det casing
         self.geomet.nDetector = np.array([64, 512])
@@ -938,11 +971,19 @@ class Catphan_404_Devon(Phantom):
         pass
     
 class Catphan_MTF(Phantom):
+    """
+    Catphan line-pair (spatial resolution) module, 10 x 1024 x 1024 voxels
+    over a 160 mm field of view.
+
+    ``analyse_515(slc, place)`` estimates the MTF from the line pairs in a
+    reconstructed slice.
+    """
+
     def __init__(self):
         self.phantom = np.load(
             os.path.join(data_path, "phantoms", "MTF_phantom_1024.npy")
         )
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.nDetector = np.array([64, 512])
         self.geomet.dDetector = np.array([0.784, 0.784])
         self.phan_map = ["air", "water", "G4_BONE_COMPACT_ICRU"]
@@ -1073,13 +1114,17 @@ class Catphan_MTF(Phantom):
 
 
 class Catphan_projections(Phantom):
+    """
+    Catphan phantom for projection imaging, with a 512 x 512 detector.
+    """
+
     def __init__(self):
         self.phantom = np.load(
             os.path.join(
                 data_path, "phantoms", "catphan_projection_512_10cm.npy"
             )
         ).T
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.nDetector = np.array([512, 512])
         self.geomet.dDetector = np.array([0.784, 0.784])
         self.phan_map = [
@@ -1136,7 +1181,7 @@ class XCAT(Phantom):
         self.phantom = np.load(
             os.path.join(data_path, "phantoms", "ct_scan_smaller.npy")
         )
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.nDetector = np.array([512, 512])
         self.geomet.dDetector = np.array([0.784, 0.784])
         self.phan_map = [
@@ -1194,7 +1239,7 @@ class XCAT2(Phantom):
             self.phantom = np.load(
                 os.path.join(data_path, "phantoms", "ct_scan_smaller.npy")
             )
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.nDetector = np.array([124, 512])
         self.geomet.dDetector = np.array([0.784, 0.784])
 
@@ -1263,35 +1308,7 @@ class XCAT2(Phantom):
 
         pass
 
-    def reconstruct(self, algo, filt="hamming"):
-        '''
-        algo, FDK, CGLS ect.
 
-        filt is one of 'hamming','ram_lak','cosine'
-
-        '''
-
-        if algo == "FDK":
-            try:
-                self.img = tigre.algorithms.FDK(
-                    self.proj, self.geomet, self.angles, filter=filt
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
-
-        if algo == "CGLS":
-            try:
-                self.img = tigre.algorithms.cgls(
-                    self.proj.astype(np.float32),
-                    self.geomet,
-                    self.angles,
-                    niter=20,
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
-                
 class XCAT_mandible(Phantom):
     def __init__(self):
 
@@ -1305,7 +1322,7 @@ class XCAT_mandible(Phantom):
             self.phantom = np.load(
                 os.path.join(data_path, "phantoms", "ct_scan_smaller.npy")
             )
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.nDetector = np.array([124, 512])
         self.geomet.dDetector = np.array([0.784, 0.784])
 
@@ -1376,34 +1393,6 @@ class XCAT_mandible(Phantom):
 
         pass
 
-    def reconstruct(self, algo, filt="hamming"):
-        '''
-        algo, FDK, CGLS ect.
-
-        filt is one of 'hamming','ram_lak','cosine'
-
-        '''
-
-        if algo == "FDK":
-            try:
-                self.img = tigre.algorithms.FDK(
-                    self.proj, self.geomet, self.angles, filter=filt
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
-
-        if algo == "CGLS":
-            try:
-                self.img = tigre.algorithms.cgls(
-                    self.proj.astype(np.float32),
-                    self.geomet,
-                    self.angles,
-                    niter=20,
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
 
 class Anthropomorphic_Breast(Phantom):
     def __init__(self,microcal=False):
@@ -1417,7 +1406,7 @@ class Anthropomorphic_Breast(Phantom):
                 os.path.join(data_path, "phantoms", "breast_phantom_20x20x15cm_512x512x156.npy")
             )
         self.is_non_integer = True
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.nDetector = np.array([256, 512])
         self.geomet.dDetector = np.array([0.784, 0.784])
         self.phan_map = [
@@ -1435,7 +1424,7 @@ class Anthropomorphic_Breast(Phantom):
                     -256 * 0.0784 - 0.0392, 256 * 0.0784 - 0.0392, 512
                 )
         # The 10cm is really the 8cm equivalent
-        self.geomet = tigre.geometry_default(nVoxel=self.phantom.shape)
+        self.geomet = geometry_default(nVoxel=self.phantom.shape)
         self.geomet.DSO = 422
         self.geomet.DSD = 778 # 1520 JO dec 2020 1500 + 20 for det casing
         self.geomet.dDetector = np.array(
@@ -1449,32 +1438,3 @@ class Anthropomorphic_Breast(Phantom):
     def analyse_515(self, slc, place, fmt="-"):
 
         pass
-
-    def reconstruct(self, algo, filt="hamming"):
-        '''
-        algo, FDK, CGLS ect.
-
-        filt is one of 'hamming','ram_lak','cosine'
-
-        '''
-
-        if algo == "FDK":
-            try:
-                self.img = tigre.algorithms.FDK(
-                    self.proj, self.geomet, self.angles, filter=filt
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
-
-        if algo == "CGLS":
-            try:
-                self.img = tigre.algorithms.cgls(
-                    self.proj.astype(np.float32),
-                    self.geomet,
-                    self.angles,
-                    niter=20,
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))

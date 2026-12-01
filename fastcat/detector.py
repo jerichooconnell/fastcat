@@ -32,29 +32,35 @@ data_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 class Detector:
     """
-    Detector class that holds the optical properties of a detector
+    Detector response built from Monte Carlo simulations.
 
+    Combines the energy deposited per photon and the optical spread
+    function of a detector, simulated at each energy, weighted by a
+    spectrum.
+
+    Parameters
+    ----------
+    spectrum : Spectrum
+        The beam spectrum. Use the same spectrum for the simulation.
+    detector : str
+        Name of a folder in ``fastcat/data/Detectors``, for example
+        ``"CsI-784-micrometer"``; the number is the pixel pitch in
+        micrometres.
+    specify_file : bool, optional
+        Use ``file`` as the energy-deposition file instead of the
+        detector's own.
+    file : str, optional
+        Path to an energy-deposition ``.npy`` file.
+
+    Attributes
+    ----------
+    pitch : float
+        Pixel pitch in mm.
+    kernel : ndarray
+        Spectrum-weighted optical spread function.
     """
 
     def __init__(self, spectrum, detector,specify_file=False,file=None):
-        """
-        The spectrum is used to calculate the MTF for the detector
-
-        Parameters
-        ----------
-
-        spectrum: Fastcat Spectrum Object
-            An energy spectrum of a beam for which the MTF is
-            calculated.
-        detector: String
-            The name of the detector. One of the detector folders
-            in data/Detectors. ex. 'CSI-784-micrometer' numbers are
-            the pixel pitch
-
-        Returns
-        -------
-        Fastcat Detector object
-        """
         self.name = detector
 
         if hasattr(spectrum,'get_points'):
@@ -183,20 +189,20 @@ class Detector:
 
     def get_plot(self, place, show_mesh=True, prepare_format=True):
         """
-        Prepare a plot of the data in the given place
+        Plot the optical spread function (log colour scale).
 
-        Args:
-            place:
-            The class whose method plot is called to
-            produce the plot (e.g., matplotlib.pyplot).
-            show_mesh (bool):
-            Whether to plot the points over the continuous line as circles.
-            prepare_format (bool):
-            Whether to include ticks and labels in the plot.
-            peak_shape:
-            The window function used to plot the peaks.
-            See :obj:`triangle` for an example.
+        Parameters
+        ----------
+        place : matplotlib Axes
+            Where to draw.
+        show_mesh : bool, optional
+            Unused; kept for compatibility.
+        prepare_format : bool, optional
+            Set tick label sizes.
 
+        Returns
+        -------
+        The image returned by ``imshow``, for use with ``colorbar``.
         """
         if prepare_format:
             place.tick_params(axis="both", which="major", labelsize=10)
@@ -216,16 +222,25 @@ class Detector:
     ):
 
         """
-        Prepare a plot of the data in the given place of the MTF
-        Also performs the MTF calulation
+        Calculate the MTF from a simulated slanted line image.
 
-        Args:
-            place:
-            The class whose method plot is called to
-            produce the plot (e.g., matplotlib.pyplot).
-            peak_shape: The window function used to plot the peaks.
-            See :obj:`triangle` for an example.
+        A thin line at ``angle`` degrees is blurred with the optical spread
+        function; its oversampled line spread function gives the MTF.
+        Sets ``self.freq`` (1/mm) and ``self.mtf``.
 
+        Parameters
+        ----------
+        h, w, step : int, optional
+            Size of the high-resolution line image and the down-sampling
+            factor to detector pixels.
+        angle : float, optional
+            Slant angle of the line in degrees.
+        lsf_width : float, optional
+            Width of the line.
+        nbins : int, optional
+            Number of bins of the oversampled line spread function.
+        gauss_fit : bool, optional
+            Fit a Gaussian to the line spread function first.
         """
 
         # --- Make a high res line ---
@@ -308,16 +323,15 @@ class Detector:
     ):
 
         """
-        Prepare a plot of the data in the given place of the MTF
-        Also performs the MTF calulation
+        Calculate the MTF (see :meth:`calc_mtf`) and plot it.
 
-        Args:
-            place:
-            The class whose method plot is called to
-            produce the plot (e.g., matplotlib.pyplot).
-            peak_shape: The window function used to plot the peaks.
-            See :obj:`triangle` for an example.
-
+        Parameters
+        ----------
+        place : matplotlib Axes or None
+            Where to draw; None only calculates ``self.freq`` and
+            ``self.mtf``.
+        label : str, optional
+            Legend label.
         """
 
         self.calc_mtf()
@@ -339,14 +353,16 @@ class Detector:
 
     def add_focal_spot(self, fs_size_in_mm):
         """
-        The most basic focal spot one can think of.
-        Do better, do better, got it.
+        Add Gaussian blur from the X-ray tube's focal spot.
+
+        The blur is scaled to the scan geometry during the simulation.
+        This is a simple model: a Gaussian whose width is the focal spot
+        size.
 
         Parameters
         ----------
-        fs_size_in_mm: float
-            The focal spot size
-
+        fs_size_in_mm : float
+            Focal spot size in mm.
         """
         self.fs_size = fs_size_in_mm / self.pitch
 

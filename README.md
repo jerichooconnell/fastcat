@@ -6,35 +6,60 @@
 
 > A rapid, highly-realistic, scanner specific CBCT simulator.
 
+**[Documentation](https://jerichooconnell.github.io/fastcat/)** · **[Try it in your browser](https://jerichooconnell.github.io/fastcat/app/)** · [Examples](https://jerichooconnell.github.io/fastcat/examples/index.html)
+
 * [Features](#features)
 * [Installation](#installation)
 
 ## Features
 * X-ray spectra calculation using the models from xpecgen
 * Detector response based on MC optical simulation of Scintillators
-* High resolution Catphan phantoms
+* High resolution Catphan phantoms, and patient CTs from DICOM (Schneider HU-to-material conversion)
 * Bowtie filters, flattening filters, ant-scatter grid models
 * Python library and Graphical User Interface
+* Runs on the CPU, or on an NVIDIA GPU with TIGRE
+* A web version that runs entirely in the browser
 
 ## Installation
 
-Fastcat requires a few dependencies to run. Most importantly you need a cuda capable GPU.
+Fastcat runs on any computer. An NVIDIA GPU is optional: it makes simulations faster, but it is not required.
 
-### Dependencies
+Clone the repository and install it in editable mode so you can access the data files:
 
-* CUDA
-* TIGRE
-* Scientific python installation (anaconda ect.)
+```
+git clone https://github.com/jerichooconnell/fastcat
+cd fastcat
+pip install -e .
+```
 
-Fastcat requires TIGRE which can be installed using directions here:
+This installs numpy, scipy, matplotlib, astropy and numba. Fastcat then runs on the CPU.
+
+Optional extras: `pip install -e ".[mhd]"` (SimpleITK, for reading `.mhd` phantoms) and `pip install -e ".[spekpy]"` (SpekPy spectra).
+
+### Optional: GPU acceleration with TIGRE
+
+To run on an NVIDIA GPU, install CUDA and TIGRE using the directions here:
 
 https://github.com/CERN/TIGRE/blob/master/Frontispiece/python_installation.md
 
-After installing TIGRE I recommend cloning the repository and installing it in developer mode so that you can access the files
+Fastcat uses TIGRE automatically when it can be imported and works. Otherwise it uses its built-in CPU projector.
 
-`git clone https://github.com/jerichooconnell/fastcat`
+### Choosing CPU or GPU
 
-`cd fastcat && python setup.py develop`
+```python
+import fastcat as fc
+
+fc.get_backend()        # 'tigre' (GPU) or 'cpu': what the next simulation will use
+fc.set_backend('cpu')   # always use the CPU
+fc.set_backend('gpu')   # always use TIGRE; raise an error if it is not available
+fc.set_backend('auto')  # default: GPU if available, otherwise CPU
+```
+
+You can also set the `FASTCAT_BACKEND` environment variable to `cpu`, `gpu` or `auto`.
+
+The CPU backend re-implements TIGRE's geometry conventions, its interpolated forward projector, and FDK and CGLS reconstruction. Simulations therefore give the same projections on either backend, apart from small interpolation round-off. The CPU is slower than a GPU: on an 8-core laptop, the `Demo_simple` simulation takes about 12 minutes. See [performance tips](https://jerichooconnell.github.io/fastcat/guide/backends.html#performance-tips) to speed it up.
+
+See the [documentation](https://jerichooconnell.github.io/fastcat/) for a quickstart, user guide, examples and API reference.
 
 Fastcat is a work in progress and there are quite a few bugs to work out. So feel free to file issues and I'll take a look.
 
