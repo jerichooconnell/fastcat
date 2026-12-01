@@ -122,3 +122,11 @@ dmypy.json
 cython_debug/
 
 .vscode/
+
+# Documentation build output
+docs/_build/
+docs/reference/_generated/
+
+# Web app build output
+web/_site/
+web/.cache/

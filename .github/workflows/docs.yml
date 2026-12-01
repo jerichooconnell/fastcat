@@ -1,0 +1,48 @@
+# Builds the documentation with Sphinx and publishes it to GitHub Pages.
+# One-time setup: in the repository's Settings > Pages, set "Source" to
+# "GitHub Actions".
+name: Documentation
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install fastcat and documentation tools
+        run: pip install -e ".[docs]"
+      - name: Build the site
+        run: sphinx-build -W --keep-going -b html docs docs/_build/html
+      - name: Build the browser app into the site at /app/
+        run: python web/build_site.py docs/_build/html/app
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/_build/html
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
