@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fastcat in the browser</title>
+  <meta name="description" content="Simulate kV and MV cone-beam CT scans in your browser with fastcat. Everything runs locally; nothing is uploaded.">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1>fastcat <span class="subtitle">in the browser</span></h1>
+      <p class="lede">Simulate a cone-beam CT scan: choose a beam, detector and phantom, then reconstruct. fastcat's Python code runs in your browser with <a href="https://pyodide.org">Pyodide</a>; nothing is uploaded.</p>
+    </div>
+    <nav class="header-links">
+      <a href="../">Documentation</a>
+      <a href="https://github.com/jerichooconnell/fastcat">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <form id="controls" class="panel controls" autocomplete="off">
+      <fieldset>
+        <legend>Beam</legend>
+        <div class="segmented" role="radiogroup" aria-label="Beam type">
+          <label><input type="radio" name="beam" value="kV" checked> kV</label>
+          <label><input type="radio" name="beam" value="MV"> MV</label>
+        </div>
+        <div data-beam="kV">
+          <label class="field">Tube potential
+            <select name="kvp"></select>
+          </label>
+          <div class="row3">
+            <label class="field">Al (mm)<input type="number" name="al_mm" value="4" min="0" max="20" step="0.1"></label>
+            <label class="field">Ti (mm)<input type="number" name="ti_mm" value="0.89" min="0" max="5" step="0.01"></label>
+            <label class="field">Cu (mm)<input type="number" name="cu_mm" value="0" min="0" max="5" step="0.05"></label>
+          </div>
+        </div>
+        <div data-beam="MV" hidden>
+          <label class="field">Spectrum
+            <select name="mv_spectrum"></select>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Detector</legend>
+        <label class="field">Detector
+          <select name="detector"></select>
+        </label>
+        <label class="field">Focal spot (mm)
+          <input type="number" name="focal_spot" value="1.2" min="0" max="3" step="0.1">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Phantom and scan</legend>
+        <label class="field">Phantom
+          <select name="phantom"></select>
+        </label>
+        <div id="ct-panel" class="ct-panel" hidden>
+          <p class="hint">Choose the DICOM files of one CT series, or its folder. They are read in this browser and never uploaded.</p>
+          <div class="buttons">
+            <label class="file-button">Choose files<input type="file" id="ct-files" multiple hidden></label>
+            <label class="file-button">Choose a folder<input type="file" id="ct-folder" webkitdirectory multiple hidden></label>
+          </div>
+          <p id="ct-status" class="hint" aria-live="polite"></p>
+          <div id="ct-preview" hidden>
+            <div class="ct-previews">
+              <canvas id="ct-sagittal" role="img" aria-label="Sagittal view of the CT with the scan centre"></canvas>
+              <canvas id="ct-axial" role="img" aria-label="CT slice at the scan centre"></canvas>
+            </div>
+            <label class="field">Scan centre <output id="ct-center-out">–</output>
+              <input type="range" name="ct_center" id="ct-center" min="0" max="0" value="0">
+            </label>
+          </div>
+          <p class="hint">Materials and densities come from the Hounsfield units (Schneider method). The scatter model assumes a 10 cm water-equivalent object.</p>
+        </div>
+        <div class="row2">
+          <label class="field">Projections
+            <select name="n_angles">
+              <option>90</option>
+              <option selected>180</option>
+              <option>360</option>
+            </select>
+          </label>
+          <label class="field">Detector rows
+            <select name="rows">
+              <option selected>16</option>
+              <option>32</option>
+              <option>64</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">Dose per projection (mGy)
+          <input type="number" name="mgy" value="0.04" min="0" max="10" step="0.01">
+        </label>
+        <label class="check"><input type="checkbox" name="scatter" checked> Scatter</label>
+        <label class="check"><input type="checkbox" name="asg" checked> Anti-scatter grid</label>
+        <label class="field" data-beam="kV">Bowtie filter
+          <select name="bowtie"></select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Reconstruction</legend>
+        <label class="field">FDK filter
+          <select name="filter"></select>
+        </label>
+      </fieldset>
+
+      <button type="submit" id="run" disabled>Loading fastcat…</button>
+      <div class="status" aria-live="polite">
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <p id="status-text">Starting Python in your browser. The first visit downloads about 20 MB.</p>
+        <p id="error" class="error" role="alert" hidden></p>
+      </div>
+      <details class="log">
+        <summary>Log</summary>
+        <pre id="log"></pre>
+      </details>
+    </form>
+
+    <section class="results" aria-label="Results">
+      <article class="panel">
+        <h2>Spectrum</h2>
+        <canvas id="spectrum-plot" class="plot" width="640" height="260" role="img" aria-label="Beam spectrum"></canvas>
+        <p class="stats" id="spectrum-stats">&nbsp;</p>
+      </article>
+
+      <article class="panel">
+        <h2>Projections</h2>
+        <p class="caption">First projection (top) and the sinogram of the central detector row. Values are −10 ln(I/I₀).</p>
+        <canvas id="projection" class="image wide" role="img" aria-label="First projection"></canvas>
+        <canvas id="sinogram" class="image wide" role="img" aria-label="Sinogram"></canvas>
+      </article>
+
+      <article class="panel">
+        <h2>Reconstruction</h2>
+        <div class="recon-grid">
+          <div>
+            <canvas id="recon" class="image square" role="img" aria-label="Reconstructed slice"></canvas>
+            <div class="colorbar"><span id="cb-min">–</span><span class="bar"></span><span id="cb-max">–</span></div>
+          </div>
+          <div class="recon-controls">
+            <label class="field">Slice <output id="slice-out">–</output>
+              <input type="range" id="slice" min="0" max="0" value="0" disabled>
+            </label>
+            <label class="field">Window level (1/cm) <output id="level-out">–</output>
+              <input type="range" id="level" min="0" max="0.6" step="0.001" value="0.2" disabled>
+            </label>
+            <label class="field">Window width (1/cm) <output id="width-out">–</output>
+              <input type="range" id="width" min="0.01" max="0.6" step="0.001" value="0.2" disabled>
+            </label>
+            <div class="buttons">
+              <button type="button" id="auto-window" class="secondary" disabled>Auto window</button>
+              <button type="button" id="download" class="secondary" disabled>Download volume (.npy)</button>
+            </div>
+            <p class="stats" id="timing">&nbsp;</p>
+          </div>
+        </div>
+        <canvas id="profile-plot" class="plot" width="640" height="220" role="img" aria-label="Central profile of the slice"></canvas>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>fastcat by Jericho O'Connell. If you use it, please <a href="../citing.html">cite the fastcat papers</a>. Ray tracing runs in JavaScript Web Workers, using the same algorithm as fastcat's CPU backend; everything else is fastcat's Python code.</p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>
