@@ -8,15 +8,11 @@ Contains code from xpecgen.py to simulate spectra:
 A module to calculate x-ray spectra generated in tungsten anodes.
 """
 
-from __future__ import print_function
-
 import logging
 import os
-import sys
 
 import numpy as np
-import tigre
-from scipy.ndimage import gaussian_filter, laplace
+from scipy.ndimage import gaussian_filter
 from scipy.optimize import curve_fit
 from scipy.signal import fftconvolve
 from scipy.interpolate import interp1d
@@ -28,17 +24,10 @@ try:
 except ImportError:
     PLOT_AVAILABLE = False
 
-from fastcat import spectrum
+from fastcat import projectors, spectrum
 
-logging.basicConfig(
-    stream=sys.stdout,
-    format="[%(asctime)s] {%(filename)s:%"
-    "(lineno)d} %(levelname)s - %(message)s",
-    level=logging.DEBUG,
-)
-# Set the logger to be more verbose for only this module
-
-# logging.getLogger('fastcat.simulate').setLevel(logging.DEBUG)
+# Messages go to the "fastcat" logger configured in fastcat/__init__.py
+logger = logging.getLogger(__name__)
 
 __author__ = "Jericho OConnell"
 __version__ = "0.0.1"
@@ -93,9 +82,17 @@ mu_water = np.array(
 
 
 class Phantom:
-    '''
-    Super that contains the simulation method
-    '''
+    """
+    Base class for all phantoms: holds the simulation and reconstruction.
+
+    A phantom needs these attributes (the built-in phantoms set them):
+
+    - ``phantom``: 3-D array of material labels indexed ``[z, y, x]``
+    - ``phan_map``: list of material names; label ``i`` uses ``phan_map[i]``
+      and label 0 is not attenuating
+    - ``geomet``: scan geometry from :func:`fastcat.projectors.geometry_default`
+    - ``is_non_integer``: True if fractional labels mix two materials
+    """
 
     def return_projs(
         self,
@@ -113,80 +110,80 @@ class Phantom:
         **kwargs,
     ):
         """
-        The main simulation, a call to return generates the
-        projection from a detector, phantom, spectrum, and angles
-        projections are stored in the phantom object
+        Simulate CBCT projections of this phantom.
 
-        Input
-        -----
-        detector: Fastcat detector object
-            Determines the energy efficiency
-            and optical spread of the simulation
-        spectra: Fastcat spectra object
-            Energy spectra that is used in the simulation
-        angles: 1d np.array or list
-            The angles to return projections for in radians
-        nphoton: float
-            Option to specify the number of photons
-            used in the simulation, will modify
-            the noise. Defaults to None which means no noise.
-        mgy: float
-            Option to specify the dose to each projection in mgy,
-            will modify the noise.
-            Defaults to 0.0 which will give no noise.
+        The projections are stored in ``self.proj`` with shape
+        ``(n_angles, nDetector[0], nDetector[1])``. Each value is
+        -10 ln(I / I0), the line integral of the attenuation coefficient
+        (1/cm) with lengths in mm. ``self.intensity`` and ``self.flood``
+        hold the detected signal and the flood field.
+
+        Parameters
+        ----------
+        kernel : Detector
+            Detector model; sets the detection efficiency and optical blur.
+        spectra : Spectrum
+            X-ray spectrum. Use the same spectrum the detector was built with.
+        angles : array_like
+            Projection angles in radians.
+        nphoton : float, optional
+            Number of photons, an alternative to ``mgy`` for setting the
+            noise. Default None.
+        mgy : float, optional
+            Dose to each projection in mGy, which sets the quantum noise.
+            Default 0.0 (no noise).
+        return_dose : bool, optional
+            Return the dose calculation instead of simulating (used by tests).
+        test_intensity : bool, optional
+            Simulate an ideal photon-counting detector and return the photon
+            counts instead of storing projections. Default False.
+        scat_on : bool, optional
+            Add Monte Carlo scatter. Default True.
+        tigre_works : bool, optional
+            Set False to force the CPU projector for this call. Prefer
+            :func:`fastcat.projectors.set_backend`.
+        convolve_on : bool, optional
+            Blur with the detector's optical spread function. Default True.
+        ASG : bool, optional
+            Model an anti-scatter grid (72 % primary transmission, reduced
+            scatter). Default False.
+
+        Other Parameters
+        ----------------
+        bowtie : bool
+            Add the beam filter named by ``filter``.
+        filter : str
+            Name of a filter in ``fastcat/data/filters``, for example
+            ``"bowtie_asym"`` (kV) or ``"FF_t0"`` (MV flattening filter).
+        save_proj, load_proj : bool
+            Save the ray-tracing results, or load them instead of ray tracing.
+        proj_file : str
+            File name prefix for ``save_proj``/``load_proj``; files are kept
+            in ``fastcat/user_data/raw_proj``.
+        fast_noise : bool
+            Approximate the noise from a small random sample (faster, less
+            accurate).
+        silent : bool
+            Only log warnings.
 
         Returns
         -------
-        Projections are stored at phantom.projs
+        None, or the photon counts if ``test_intensity`` is True, or dose
+        components if ``return_dose`` is True.
 
-        Keyword Arguments
-        -----------------
-            return_dose: Bool
-                This is an option mostly for tests.
-                Returns some partial dose calculations.
-            test_intensity: Bool
-                This is an option to turn the detector
-                off which will give perfect energy
-                absorption. Default True (on)
-            scat_on: Bool
-                This is an option to remove scatter
-                from the simulation. Default True (on)
-            convolve_on: Bool
-                Option to give a perfect response
-                for the detector where spatial resolution
-                is not degraded by optical spread.
-                Default True (on)
-            ASG: Bool
-                Option to include an anti scatter grid.
-                The anti scatter grid has a primary
-                transmission curvature of 0.72 and a scatter
-                transmission curvature of 0.32.
-                Default False (off)
-            filter: string
-                String which specifies one of the
-                filters in data/filters/ these filter
-                the beam before it hits the phantom.
-            silent: Bool
-                True silences the logger.
+        Examples
+        --------
+        MV CBCT of the Catphan 404:
 
-        Example (MV CBCT)
-        -------
-
-        import fastcat.fastcat as fc
-        import numpy as np
-        import matplotlib.pyplot as plt
-
-        s = fc.Spectrum()
-        s.load('W_spectrum_6') # 6 MV Tungsten
-        det = fc.Detector(s,'CuGOS-784-micrometer')
-
-        angles = np.linspace(0,2*pi,90,endpoint=False)
-        phantom = fc.Catphan_404()
-        phantom.return_projs(det,s,angles,mgy=0.4)
-        phantom.recon('FDK')
-
-        plt.figure() # Show one of the reconstructed images
-        plt.imshow(phantom.img[5])
+        >>> import numpy as np
+        >>> import fastcat as fc
+        >>> s = fc.Spectrum()
+        >>> s.load("W_spectrum_6")
+        >>> det = fc.Detector(s, "CuGOS-784-micrometer")
+        >>> phantom = fc.Catphan_404()
+        >>> angles = np.linspace(0, 2 * np.pi, 90, endpoint=False)
+        >>> phantom.return_projs(det, s, angles, mgy=0.4)
+        >>> phantom.reconstruct("FDK")
         """
         
         # ------------------------------------------
@@ -210,31 +207,28 @@ class Phantom:
 
         if "silent" in kwargs.keys():
             if kwargs["silent"]:
-                level = logging.WARNING
-                logger = logging.getLogger()
-                logger.setLevel(level)
-                for handler in logger.handlers:
-                    handler.setLevel(level)
-        
+                logging.getLogger("fastcat").setLevel(logging.WARNING)
+
         if "bowtie" in kwargs.keys():
             self.filter_on = kwargs["bowtie"]
-            logging.info(f'Initializing filter {kwargs["filter"]}')
-                
-        if "self.load_proj" in kwargs.keys():
-            self.load_proj = kwargs["self.load_proj"]
-            logging.info(f'Loading attenuations from {kwargs["proj_file"]}')
-                
-        if "self.save_proj" in kwargs.keys():
-            self.save_proj = kwargs["self.save_proj"]
-            logging.info(f'Saving attenuations to {kwargs["proj_file"]}')
-                
-        if "self.fast_noise" in kwargs.keys():
-            self.fast_noise = kwargs["self.fast_noise"]
+            logger.info(f'Initializing filter {kwargs["filter"]}')
+
+        # These options used to be read from keys such as "self.load_proj",
+        # so passing load_proj=True had no effect. Both spellings now work.
+        for option in ("load_proj", "save_proj", "fast_noise"):
+            for key in (option, "self." + option):
+                if key in kwargs:
+                    setattr(self, option, kwargs[key])
+
+        if self.load_proj:
+            logger.info(f'Loading attenuations from {kwargs["proj_file"]}')
+        if self.save_proj:
+            logger.info(f'Saving attenuations to {kwargs["proj_file"]}')
                 
         if test_intensity:
             # This will return photon counts rather than energy detected
             # photon counts is what 'intensity' refers to
-            logging.info('    Detector is photon counting')
+            logger.info('    Detector is photon counting')
             self.PCD = True
             
         self.tigre_works = tigre_works
@@ -272,7 +266,7 @@ class Phantom:
             mu_en_water2 = mu_en_water
             mu_water2 = mu_water
         else:
-            logging.info("This is a small edep file starting at 30")
+            logger.info("This is a small edep file starting at 30")
             MC_energies_keV = np.array(
                 [
                     30,
@@ -385,7 +379,7 @@ class Phantom:
         if hasattr(self, 'scatter'):
             mc_scatter = np.load(os.path.join(data_path,"scatter",self.scatter))
             dist = self.scatter_coords
-            logging.info(f'    Loading scatter from file {self.scatter}')
+            logger.info(f'    Loading scatter from file {self.scatter}')
         else:
             if self.filter_on and kwargs["filter"][:3] == "bow":
                 mc_scatter = np.load(
@@ -394,7 +388,7 @@ class Phantom:
                 dist = np.linspace(
                     -256 * 0.0784 - 0.0392, 256 * 0.0784 - 0.0392, 512
                 )
-                logging.info("   Scatter is modified by bowtie")
+                logger.info("   Scatter is modified by bowtie")
             else:
                 scatter = np.load(
                     os.path.join(data_path, "scatter", "scatter_updated.npy")
@@ -426,7 +420,7 @@ class Phantom:
         
         if ASG:
             # Modify the primary
-            logging.info("Initializing ASG")
+            logger.info("Initializing ASG")
             flood_photon_counts = (
                 curvature * 660 * 0.72
             )  # This is the 0.85 efficiency for the ASG
@@ -473,7 +467,7 @@ class Phantom:
         def interpolate_pixel(series):
 
             # The scatter is 512 with 0.78 mm pixels
-            logging.info(
+            logger.info(
                 f"    Interp scatter 512 to {self.geomet.nDetector[1]} pixels"
             )
             no = 0.784
@@ -523,10 +517,21 @@ class Phantom:
         # We have to configure the materials in the phantom so
         # that the materials attenuation updates according to the energy.
         
-        # The masks are quite memory intensive and provide the index of
-        # each material in the phantom but I don't want to find
-        # the materials each time so I make the 4D array
-        if self.is_non_integer:
+        # Integer label phantoms use a lookup table from label to attenuation
+        # coefficient. Other phantoms use one mask per value, which is
+        # memory intensive (25 masks of a 512 x 512 x 200 CT need 1.3 GB).
+        labels = None
+        if not self.is_non_integer:
+            labels = self.phantom
+            if not np.issubdtype(labels.dtype, np.integer):
+                as_int = labels.astype(np.int32)
+                labels = as_int if np.array_equal(as_int, self.phantom) else None
+            if labels is not None and labels.min() < 0:
+                labels = None
+        if labels is not None:
+            # Labels without a material keep their own value, as before
+            lut = np.arange(max(int(labels.max()) + 1, len(self.phan_map)), dtype=np.float32)
+        elif self.is_non_integer:
             uniques = np.unique(self.phantom)
             masks = np.zeros(
                 [
@@ -547,23 +552,35 @@ class Phantom:
             )
         energy2mu_functions = []
         doses = []
-        
+
         # Get the functions that return the linear attenuation coefficient
-        # of each of the materials in the phantom and put them in this list
-        # attenuation coefficients come from the csv files in data/mu/
-        if self.is_non_integer:
+        # of each of the materials in the phantom and put them in this list.
+        # They come from the csv files in data/mu/, unless the phantom has
+        # its own (self.mu_functions, one per phan_map entry). Phantoms with
+        # a per-voxel density (self.density) give mass attenuation
+        # coefficients instead, which are multiplied by the density.
+        if labels is None and self.is_non_integer:
             uniques = np.unique(self.phantom)
             for jj,ii in enumerate(uniques):
                 masks[jj - 1] = self.phantom == ii
-        else:
+        elif labels is None:
             for ii in range(1, len(self.phan_map)):
                 masks[ii - 1] = self.phantom == ii
+        custom_mu = getattr(self, "mu_functions", None)
         for ii in range(1, len(self.phan_map)):
-            energy2mu_functions.append(
-                spectrum.get_mu(self.phan_map[ii].split(":")[0])
-            )
+            if custom_mu is not None and custom_mu[ii] is not None:
+                energy2mu_functions.append(custom_mu[ii])
+            else:
+                energy2mu_functions.append(
+                    spectrum.get_mu(self.phan_map[ii].split(":")[0])
+                )
+        density = getattr(self, "density", None)
+        if density is not None:
+            density = np.asarray(density, dtype=np.float32)
+            if density.shape != self.phantom.shape:
+                raise ValueError("phantom.density must have the same shape as phantom.phantom")
 
-        phantom2 = self.phantom.copy().astype(np.float32)
+        phantom2 = None if labels is not None else self.phantom.copy().astype(np.float32)
 
         intensity = np.zeros(
             [len(angles), self.geomet.nDetector[0], self.geomet.nDetector[1]]
@@ -574,12 +591,12 @@ class Phantom:
         flood_energy_abs = np.zeros_like(flood_photon_counts[0])
 
         if self.load_proj:
-            logging.info("Loading attenuations is on")
+            logger.info("Loading attenuations is on")
 
-        logging.info("Running Simulations")
+        logger.info("Running Simulations")
         
         if hasattr(kernel, 'fs_size'):
-            logging.info(
+            logger.info(
                 f"    {kernel.fs_size*kernel.pitch}"\
                 " mm focal spot added"
             )
@@ -593,7 +610,7 @@ class Phantom:
         # source to detector.
 
         if self.fast_noise:
-            logging.info('    Fast Noise algo! Beware of innacurate results') 
+            logger.info('    Fast Noise algo! Beware of innacurate results') 
                 
         for jj, energy in enumerate(MC_energies_keV):
             
@@ -603,11 +620,15 @@ class Phantom:
                 doses.append(0)
                 continue
 
-            logging.info(f"    Simulating {energy} keV")
+            logger.info(f"    Simulating {energy} keV")
             
             # Update the phantom attenuation values based
             # on the energy.
-            if self.is_non_integer:
+            if labels is not None:
+                for ii in range(1, len(self.phan_map)):
+                    lut[ii] = energy2mu_functions[ii - 1](energy)
+                phantom2 = lut[labels]
+            elif self.is_non_integer:
                 '''
                 This is a function to split the voxel as in between two tissue
                 if it is in the middle
@@ -640,9 +661,11 @@ class Phantom:
                     os.path.join(user_data_path, "raw_proj", kwargs['proj_file']+'_'+f'{energy}'+'.npy')
                 )
             else:
-                attenuation = self.ray_trace(phantom2, tile)
-                
+                mu_map = phantom2 if density is None else phantom2 * density
+                attenuation = self.ray_trace(mu_map, tile)
+
             if self.save_proj:
+                os.makedirs(os.path.join(user_data_path, "raw_proj"), exist_ok=True)
                 np.save(
                     os.path.join(user_data_path, "raw_proj", kwargs['proj_file']+'_'+f'{energy}'+'.npy'),attenuation)
 
@@ -674,7 +697,7 @@ class Phantom:
                     )
                 )
             else:
-                #             logging.info('bowtie off')
+                #             logger.info('bowtie off')
                 doses.append(
                     np.mean(
                         (energy)
@@ -818,7 +841,7 @@ class Phantom:
             if test_intensity:
                 self.intensities.append(int_temp)
 #         self.mod_filter = mod_filter
-        logging.info("Weighting simulations")
+        logger.info("Weighting simulations")
 
         # ----------------------------------------------
         # ----------- Dose calculation -----------------
@@ -895,13 +918,13 @@ class Phantom:
             # to the reference dose data from MC times nphotons_av which
             # is a factor accounting for the detector efficiency.
             adjusted_ratio = ratio * nphotons_av
-            logging.info(f"    Added noise {adjusted_ratio} times reference")
+            logger.info(f"    Added noise {adjusted_ratio} times reference")
             intensity = (
                 intensity * adjusted_ratio
                 + noise * (adjusted_ratio) ** (1 / 2)
             ) / adjusted_ratio
         else:
-            logging.info("    No noise was added")
+            logger.info("    No noise was added")
 
 #         self.noise = noise
         
@@ -953,40 +976,55 @@ class Phantom:
             scatter = phantom.get_scatter_contrib()
             self.improved[ii]  = deconvolved_RL - scatter
 
-    def ray_trace(self, phantom2, tile):
+    def ray_trace(self, phantom2, tile=True):
+        '''
+        Forward project an attenuation map with the active backend
+        (TIGRE on the GPU if available, otherwise the CPU projector).
+        Returns line integrals of shape (n_angles, nDetector[0], nDetector[1]).
 
-        if self.tigre_works:  # resort to astra if tigre doesn't work
-            try:
-                return np.squeeze(tigre.Ax(phantom2, self.geomet, self.angles))
-            except Exception:
-                logging.info("WARNING: Tigre GPU not working")
+        tile is a legacy argument and is ignored. Setting
+        return_projs(..., tigre_works=False) forces the CPU projector.
+        '''
+        backend = None if getattr(self, "tigre_works", True) else "cpu"
+        return projectors.forward_project(
+            phantom2, self.geomet, self.angles, backend=backend
+        )
 
-                self.tigre_works = False
+    def reconstruct(self, algo, filt="hamming", niter=20):
+        '''
+        Reconstruct the simulated projections (``self.proj``) into
+        ``self.img``, in units of attenuation coefficient (1/cm).
 
-    def reconstruct(self, algo, filt="hamming"):
+        Uses TIGRE on the GPU when it is available and otherwise the CPU
+        backend; see :func:`fastcat.projectors.set_backend`.
 
-        if algo == "FDK":
-            try:
-                self.img = tigre.algorithms.fdk(
-                    self.proj, self.geomet, self.angles, filter=filt
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
-
-        if algo == "CGLS":
-            try:
-                self.img = tigre.algorithms.cgls(
-                    self.proj.astype(np.float32),
-                    self.geomet,
-                    self.angles,
-                    niter=20,
-                )
-            except Exception:
-                logging.info("WARNING: Tigre failed during recon using Astra")
-                self.img = self.astra_recon(self.proj.transpose([1, 0, 2]))
+        Parameters
+        ----------
+        algo : str
+            ``"FDK"`` or ``"CGLS"``.
+        filt : str, optional
+            FDK filter: ``"ram_lak"``, ``"shepp_logan"``, ``"cosine"``,
+            ``"hamming"`` (default) or ``"hann"``.
+        niter : int, optional
+            Number of CGLS iterations (default 20).
+        '''
+        algo_name = str(algo).upper()
+        if algo_name == "FDK":
+            self.img = projectors.fdk(
+                self.proj, self.geomet, self.angles, filter=filt
+            )
+        elif algo_name == "CGLS":
+            self.img = projectors.cgls(
+                self.proj, self.geomet, self.angles, niter=niter
+            )
+        else:
+            raise ValueError(f"Unknown reconstruction algorithm {algo!r}; use 'FDK' or 'CGLS'")
 
     def plot_projs(self, fig):
+        '''
+        Show the projections in two scrollable panels of ``fig``
+        (scroll the mouse wheel to step through them).
+        '''
 
         subfig1 = fig.add_subplot(121)
         subfig2 = fig.add_subplot(122)
@@ -999,7 +1037,14 @@ class Phantom:
 
     def plot_recon(self, ind, vmin_max=None):
         """
-        vmax_min; tuple, boundaries of cmap
+        Show slice ``ind`` of the reconstruction in a new figure.
+
+        Parameters
+        ----------
+        ind : int
+            Slice index (z).
+        vmin_max : tuple of float, optional
+            Grey-level window ``(vmin, vmax)``.
         """
         plt.figure()
 
@@ -1031,7 +1076,7 @@ class IndexTracker(object):
         self.update()
 
     def onscroll(self, event):
-        # logging.info("%s %s" % (event.button, event.step))
+        # logger.info("%s %s" % (event.button, event.step))
         if event.button == "up":
             self.ind = (self.ind + 1) % self.slices
         else:

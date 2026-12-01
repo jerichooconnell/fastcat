@@ -1,17 +1,25 @@
 # Write a script that converts a reads an mhd file and makes a phantom
 
 import numpy as np
-import SimpleITK as sitk
 import os
-import tigre
+from fastcat.projectors import geometry_default
 from fastcat.simulate import data_path
 from fastcat.spectrum import log_interp_1d
 from fastcat import phantoms
 
 import logging
 
+logger = logging.getLogger(__name__)
+
 def read_mhd(filename):
     """Reads an mhd file and returns a numpy array"""
+    # SimpleITK is optional; it is only needed for reading mhd files
+    try:
+        import SimpleITK as sitk
+    except ImportError as exc:
+        raise ImportError(
+            "Reading .mhd files needs SimpleITK: pip install SimpleITK"
+        ) from exc
     itkimage = sitk.ReadImage(filename)
     numpyImage = sitk.GetArrayFromImage(itkimage)
     numpyImage = np.flip(np.flipud(numpyImage),axis=2)
@@ -45,7 +53,7 @@ def get_phantom_from_mhd(filename, range_file, material_file=None):
     phantom.range_file = range_file
     phantom.material_file = material_file
     phantom.phantom = numpyImage
-    phantom.geomet = tigre.geometry_default(nVoxel=phantom.phantom.shape)
+    phantom.geomet = geometry_default(nVoxel=phantom.phantom.shape)
     phantom.geomet.DSD = 1510
     phantom.geomet.dVoxel = numpySpacing
     phantom.geomet.sVoxel = phantom.geomet.dVoxel*phantom.geomet.nVoxel
@@ -229,7 +237,7 @@ def get_element_density():
         np.save(density_file, element_density)
     else:
         # If it does, load the data from the file
-        logging.info('Loading density data from file')
+        logger.info('Loading density data from file')
         element_density = np.load(density_file)
     
     return element_density
@@ -319,4 +327,4 @@ def make_material_mu_files(material_file):
             
         attenuation_all[1] *= densities[kk]
         np.savetxt(os.path.join(data_path,'mu',name+".csv"),attenuation_all, fmt="%.8G",delimiter=",")
-        logging.info(f'    Saved {name} atten to file in data/mu/{name}.csv')
+        logger.info(f'    Saved {name} atten to file in data/mu/{name}.csv')

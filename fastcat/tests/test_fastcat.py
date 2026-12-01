@@ -5,6 +5,10 @@ import fastcat as fc
 
 import numpy as np
 
+TEST_DATA = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "test_data"
+)
+
 
 class FastcatTest(unittest.TestCase):
     def test_dose_al(self):
@@ -88,7 +92,7 @@ class FastcatTest(unittest.TestCase):
                 0,
             )
             MC_counts = np.load(
-                os.path.join("test_data", data_files[ii] + ".npy")
+                os.path.join(TEST_DATA, data_files[ii] + ".npy")
             )
             self.assertLess(np.abs(np.max(counts - MC_counts)), 10)
 
@@ -103,8 +107,8 @@ class FastcatTest(unittest.TestCase):
         kernel = fc.Detector(s, "CuGOS-336-micrometer")
         kernel.get_plot_mtf_real(None)
 
-        shi_x = np.load(os.path.join("test_data", "shi_frequencies.npy"))
-        shi_y = np.load(os.path.join("test_data", "shi_MTF.npy"))
+        shi_x = np.load(os.path.join(TEST_DATA, "shi_frequencies.npy"))
+        shi_y = np.load(os.path.join(TEST_DATA, "shi_MTF.npy"))
 
         int_mtf = np.interp(shi_x, kernel.freq, kernel.mtf)
 
@@ -113,8 +117,8 @@ class FastcatTest(unittest.TestCase):
         self.assertLess(np.max(np.abs(int_mtf - shi_y / shi_y[0])), 0.04)
 
         # Star lack
-        star_x = np.load(os.path.join("test_data", "star_frequencies.npy"))
-        star_y = np.load(os.path.join("test_data", "star_MTF.npy"))
+        star_x = np.load(os.path.join(TEST_DATA, "star_frequencies.npy"))
+        star_y = np.load(os.path.join(TEST_DATA, "star_MTF.npy"))
 
         kernel2 = fc.Detector(s, "CWO-784-micrometer")
         kernel2.get_plot_mtf_real(None)
@@ -200,7 +204,7 @@ class FastcatTest(unittest.TestCase):
         )
 
         exp_profile = np.load(
-            os.path.join("test_data", "kV_experimental_profile.npy")
+            os.path.join(TEST_DATA, "kV_experimental_profile.npy")
         )
 
         self.assertLess(
@@ -252,7 +256,7 @@ class FastcatTest(unittest.TestCase):
             kernel, s, angles, mgy=0.0, bowtie=True, filter="FF_t0"
         )
         exp_profile = np.load(
-            os.path.join("test_data", "MV_experimental_profile.npy")
+            os.path.join(TEST_DATA, "MV_experimental_profile.npy")
         )
         self.assertLess(
             np.mean(np.abs(np.roll(phantom.proj[0, 5], -3) - exp_profile)), 1

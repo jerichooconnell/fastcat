@@ -1,13 +1,52 @@
 [build-system]
-requires = ["flit_core >=2,<4"]
-build-backend = "flit_core.buildapi"
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
 
-[tool.flit.metadata]
-module = "fastcat"
-dist-name = "fast-cat"
-author = "Jericho OConnell"
-author-email = "jerichoo@uvic.ca"
-home-page = "https://github.com/jerichooconnell/fastcat"
-classifiers = [ "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",]
-description-file = "README.md"
-requires-python = ">=3.5"
+[project]
+name = "fast-cat"
+dynamic = ["version"]
+description = "A rapid, highly realistic, scanner-specific cone-beam CT (CBCT) simulator"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jericho O'Connell", email = "jerichoo@uvic.ca" }]
+requires-python = ">=3.9"
+keywords = ["CBCT", "Monte Carlo simulation", "X-ray spectra", "Tungsten anode", "Computer modeling"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "numpy>=1.21",
+    "scipy>=1.8",
+    "matplotlib>=3.5",
+    "astropy",
+    # Compiles the CPU projector; fastcat still runs without it, but slowly.
+    "numba>=0.56",
+]
+
+[project.optional-dependencies]
+# GPU acceleration uses TIGRE, which is not on PyPI. Install it separately:
+# https://github.com/CERN/TIGRE/blob/master/Frontispiece/python_installation.md
+mhd = ["SimpleITK"]
+dicom = ["pydicom"]
+spekpy = ["spekpy"]
+test = ["pytest"]
+docs = ["sphinx>=7", "furo", "myst-parser", "sphinx-copybutton", "sphinx-design"]
+
+[project.urls]
+Homepage = "https://github.com/jerichooconnell/fastcat"
+
+[project.scripts]
+fastcat = "fastcat.fastcatGUI:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "fastcat.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["fastcat*"]
+
+[tool.setuptools.package-data]
+fastcat = ["data/**/*"]

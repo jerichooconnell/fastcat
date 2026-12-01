@@ -8,19 +8,18 @@ Contains code from xpecgen.py to simulate spectra:
 A module to calculate x-ray spectra generated in tungsten anodes.
 """
 
-from __future__ import print_function
-
 import csv
 import logging
 import math
 import os
 import warnings
 from bisect import bisect_left
-from builtins import map
 from glob import glob
 
 import numpy as np
 from scipy import integrate, interpolate, optimize
+
+logger = logging.getLogger(__name__)
 
 try:
     import matplotlib.pyplot as plt
@@ -198,31 +197,18 @@ def triangle(x, loc=0, size=0.5, area=1):
 
 class Spectrum:
     """
-    Set of 2D points and discrete components representing a spectrum.
+    An X-ray spectrum: a continuous part plus discrete peaks.
 
-    A Spectrum can be multiplied by a scalar
-    (int, float...) to increase its counts in such a factor.
-    Two spectra can be added if they share their x axes and
-    their discrete component positions.
-
-    Note: When two spectrum are added it is not checked it
-    that addition makes sense. It is the user's responsibility to
-    do so.
+    Create one with :func:`calculate_spectrum`, :func:`Spekpy`, or
+    ``Spectrum()`` followed by :meth:`load`. A spectrum can be multiplied
+    by a number, and two spectra with the same energies can be added (this
+    is not checked).
 
     Attributes:
-        x (:obj:`numpy.ndarray`):
-        x coordinates (energy) describing the continuum part of the spectrum.
-        y (:obj:`numpy.ndarray`):
-        y coordinates (pdf) describing the continuum part of the spectrum.
-        discrete (List[List[float]]):
-        discrete components of the spectrum, each of the form
-        [x, num, rel_x] where:
-
-            * x is the mean position of the peak.
-            * num is the number of particles in the peak.
-            * rel_x is a characteristic distance where it should extend.
-              The exact meaning depends on the windows function.
-
+        x (numpy.ndarray): Energies of the continuous part, in keV.
+        y (numpy.ndarray): Fluence at each energy (any scale).
+        discrete (list): Discrete components (characteristic peaks), each
+            ``[energy, number of photons, half-width]``.
     """
 
     def __init__(self):
@@ -264,26 +250,16 @@ class Spectrum:
 
     def get_points(self, peak_shape=triangle, num_discrete=10):
         """
-        Returns two lists of coordinates x y
-        representing the whole spectrum, both
-        the continuous and discrete components.
-        The mesh is chosen by extending x
-        to include details of the discrete peaks.
+        Return the whole spectrum, continuous and discrete parts, as points.
+
+        The energy mesh is extended to resolve the discrete peaks.
 
         Args:
-            peak_shape: The window function
-            used to calculate the peaks. See :obj:`triangle` for an example.
-            num_discrete: Number of points that are added to mesh in each peak.
+            peak_shape: Window function used for the peaks (see ``triangle``).
+            num_discrete: Number of points added to the mesh for each peak.
 
         Returns:
-            (tuple): tuple containing:
-
-                x2 (List[float]):
-                The list of x coordinates (energy) in the whole spectrum.
-
-                y2 (List[float]):
-                The list of y coordinates (density) in the whole spectrum.
-
+            tuple: ``(x2, y2)``, the energies (keV) and fluence values.
         """
         if peak_shape is None or self.discrete == []:
             return self.x[:], self.y[:]
@@ -318,20 +294,14 @@ class Spectrum:
         self, place, show_mesh=True, prepare_format=True, peak_shape=triangle,c='b'
     ):
         """
-        Prepare a plot of the data in the given place
+        Plot the spectrum, normalised to its maximum.
 
         Args:
-            place:
-            The class whose method plot is called to
-            produce the plot (e.g., matplotlib.pyplot).
-            show_mesh (bool):
-            Whether to plot the points over the continuous
-            line as circles.
-            prepare_format (bool):
-            Whether to include ticks and labels in the plot.
-            peak_shape: The window function used
-            to plot the peaks. See :obj:`triangle` for an example.
-
+            place: Where to draw: a matplotlib Axes, or ``matplotlib.pyplot``.
+            show_mesh (bool): Also mark the calculated points with dots.
+            prepare_format (bool): Add tick sizes and axis labels.
+            peak_shape: Window function used for the peaks (see ``triangle``).
+            c (str): Matplotlib colour code.
         """
         if prepare_format:
             place.tick_params(axis="both", which="major", labelsize=10)
@@ -360,7 +330,7 @@ class Spectrum:
             self.get_plot(plt, show_mesh=show_mesh, prepare_format=False)
             plt.xlabel("E")
             plt.ylabel("f(E)")
-            plt.gcf().canvas.set_window_title(
+            plt.gcf().canvas.manager.set_window_title(
                 "".join(("fastcat v", __version__))
             )
             plt.show(block=block)
@@ -371,15 +341,12 @@ class Spectrum:
 
     def export_csv(self, route="a.csv", peak_shape=triangle, transpose=False):
         """
-        Export the data to a csv file (comma-separated values).
+        Export the spectrum to a CSV file.
 
         Args:
-            route (str): The route where the file will be saved.
-            peak_shape:
-            The window function used to plot the peaks.
-            See :obj:`triangle` for an example.
-            transpose (bool): True to write in two columns, False in two rows.
-
+            route (str): Path of the file to write.
+            peak_shape: Window function used for the peaks (see ``triangle``).
+            transpose (bool): True to write two columns, False for two rows.
         """
         x2, y2 = self.get_points(peak_shape=peak_shape)
         with open(route, "w") as csvfile:
@@ -408,15 +375,13 @@ class Spectrum:
 
         """
         if weight is None:
-            w = 1
-            # def w(x):
-            # return 1
-
+            def w(x):
+                return 1
         else:
             w = weight
-        y2 = list(map(lambda x, y: w * y, self.x, self.y))
+        y2 = list(map(lambda x, y: w(x) * y, self.x, self.y))
 
-        return integrate.simps(y2, x=self.x) + sum(
+        return integrate.simpson(y2, x=self.x) + sum(
             [w(a[0]) * a[1] for a in self.discrete]
         )
 
@@ -471,14 +436,14 @@ class Spectrum:
             # Normalize to 1 with weighting function
             y2 = list(map(lambda a, b: weight(a) * b, x, y))
             discrete2 = [weight(a[0]) * a[1] for a in self.discrete]
-            n2 = integrate.simps(y2, x=x) + sum(discrete2)
+            n2 = integrate.simpson(y2, x=x) + sum(discrete2)
             y3 = [a / n2 for a in y2]
             discrete3 = [
                 [a[0], weight(a[0]) * a[1] / n2] for a in self.discrete
             ]
             # Now we only need to add attenuation as a function of depth
             f = (
-                lambda t: integrate.simps(
+                lambda t: integrate.simpson(
                     list(map(lambda a, b: b * math.exp(-mu(a) * t), x, y3)),
                     x=x,
                 )
@@ -893,7 +858,7 @@ def add_char_radiation(s, method="fraction_above_poly"):
         s.discrete.append([69.067, 0.01410 * fraction_above * norm, 1])
     else:
         if method != "fraction_above_poly":
-            logging.info(
+            logger.info(
                 "WARNING: Unknown char radiation calculation method."
                 "Using fraction_above_poly"
             )
@@ -1022,16 +987,11 @@ def Spekpy(
     try:
         import spekpy as spek
     except ImportError as error:
-        # Output expected ImportErrors.
-        print(error.__class__.__name__ + ": " + error.message)
-        print(
-            'You can install spekpy following instructions at https://bitbucket.org/spekpy'
-        )
-    except Exception as exception:
-        # Output unexpected Exceptions.
-        print(exception, False)
-        print(exception.__class__.__name__ + ": " + exception.message)
-        
+        raise ImportError(
+            "fc.Spekpy needs the spekpy package: pip install spekpy "
+            "(see https://bitbucket.org/spekpy)"
+        ) from error
+
     s = Spectrum()
     
     s_spek = spek.Spek(
@@ -1059,26 +1019,24 @@ def calculate_spectrum(
     z=74,
 ):
     """
-    Calculates the x-ray spectrum for given parameters.
-    Characteristic peaks are also calculated
-    by add_char_radiation, which is called with the default parameters.
+    Calculate a kV X-ray spectrum with the xpecgen anode model.
+
+    For a tungsten anode the characteristic peaks are added too.
 
     Args:
-        e_0 (float): Electron kinetic energy in keV
-        theta (float): X-ray emission angle in degrees, the normal being at 90º
-        e_min (float): Minimum kinetic energy
-        to calculate in the spectrum in keV
-        num_e (int): Number of points to calculate in the spectrum
-        phi (float): X-ray emission elevation angle in degrees.
-        epsrel (float): The tolerance parameter used in numeric integration.
-        monitor: A function to be called after
-        each iteration with arguments finished_count, total_count.
-        See for example :obj:`console_monitor`.
-        z (int): Atomic number of the material.
+        e_0 (float): Electron kinetic energy (the tube potential) in keV.
+        theta (float): Anode angle in degrees (emission angle, with the
+            normal at 90 degrees).
+        e_min (float): Lowest photon energy calculated, in keV.
+        num_e (int): Number of energies between ``e_min`` and ``e_0``.
+        phi (float): Emission elevation angle in degrees.
+        epsrel (float): Relative tolerance of the numerical integration.
+        monitor: Called as ``monitor(done, total)`` after each energy;
+            ``None`` for no progress output.
+        z (int): Atomic number of the anode (default 74, tungsten).
 
     Returns:
-        :obj:`Spectrum`: The calculated spectrum
-
+        Spectrum: The calculated spectrum.
     """
     return calculate_spectrum_mesh(
         e_0,
